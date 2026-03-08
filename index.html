@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Splitter</title>
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <style>
+        body { font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; line-height: 1.6; }
+        .container { border: 1px solid #ccc; padding: 20px; border-radius: 8px; }
+        .field { margin-bottom: 15px; }
+        label { display: block; font-weight: bold; margin-bottom: 5px; }
+        input[type="file"], input[type="number"] { width: 100%; padding: 8px; box-sizing: border-box; }
+        button { background: #007bff; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 16px; }
+        button:disabled { background: #ccc; }
+        #status { margin-top: 20px; white-space: pre-wrap; }
+        .download-link { display: block; margin: 5px 0; color: #007bff; text-decoration: none; }
+        .download-link:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>PDF Splitter</h1>
+        <p>Split a PDF into chunks of a specific page count.</p>
+        
+        <div class="field">
+            <label for="pdfFile">Select PDF File:</label>
+            <input type="file" id="pdfFile" accept=".pdf">
+        </div>
+        
+        <div class="field">
+            <label for="chunkSize">Pages per chunk:</label>
+            <input type="number" id="chunkSize" value="1" min="1">
+        </div>
+        
+        <button id="splitBtn">Split PDF</button>
+        
+        <div id="status"></div>
+    </div>
+
+    <script>
+        const { PDFDocument } = PDFLib;
+
+        document.getElementById('splitBtn').addEventListener('click', async () => {
+            const fileInput = document.getElementById('pdfFile');
+            const sizeInput = document.getElementById('chunkSize');
+            const status = document.getElementById('status');
+            const btn = document.getElementById('splitBtn');
+
+            if (!fileInput.files[0]) {
+                alert('Please select a PDF file first.');
+                return;
+            }
+
+            const chunkSize = parseInt(sizeInput.value);
+            if (isNaN(chunkSize) || chunkSize < 1) {
+                alert('Please enter a valid chunk size (minimum 1).');
+                return;
+            }
+
+            // Clear previous results
+            status.innerHTML = '';
+
+            try {
+                btn.disabled = true;
+                const loadingText = document.createElement('div');
+                loadingText.innerText = 'Processing...';
+                status.appendChild(loadingText);
+                
+                const file = fileInput.files[0];
+                const arrayBuffer = await file.arrayBuffer();
+                const srcDoc = await PDFDocument.load(arrayBuffer);
+                const pageCount = srcDoc.getPageCount();
+                const baseName = file.name.replace(/\.pdf$/i, '');
+
+                loadingText.innerText = `Total pages: ${pageCount}. Creating chunks...`;
+
+                for (let i = 0; i < pageCount; i += chunkSize) {
+                    const newDoc = await PDFDocument.create();
+                    const end = Math.min(i + chunkSize, pageCount);
+                    const pagesToCopy = Array.from({ length: end - i }, (_, k) => i + k);
+                    
+                    const copiedPages = await newDoc.copyPages(srcDoc, pagesToCopy);
+                    copiedPages.forEach(page => newDoc.addPage(page));
+                    
+                    const pdfBytes = await newDoc.save();
+                    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                    const url = URL.createObjectURL(blob);
+                    
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = `${baseName}_part_${Math.floor(i / chunkSize) + 1}.pdf`;
+                    link.className = 'download-link';
+                    link.innerText = `Download Part ${Math.floor(i / chunkSize) + 1} (Pages ${i + 1}-${end})`;
+                    status.appendChild(link);
+                }
+
+                loadingText.innerText = 'Done! Click the links below to download chunks:';
+            } catch (err) {
+                console.error(err);
+                status.innerHTML = 'Error: ' + err.message;
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
